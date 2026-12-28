@@ -99,9 +99,17 @@ if(window.DEMO){
   $("controls").innerHTML=`<label>Box size (L × W × D mm)<select id="size">${DEMO.map((d,i)=>`<option value="${i}">${d.name}</option>`).join("")}</select></label>`;
   $("size").onchange=e=>build(DEMO[e.target.value].data);build(DEMO[0].data);
 }else{
-  $("controls").innerHTML=[["length",70],["width",40],["depth",110],["thickness",.4]].map(([n,v])=>`<label>${n} (mm)<input type="number" id="${n}" value="${v}" step="any"></label>`).join("")+`<button id="go">Banao</button>`;
+  $("controls").innerHTML=[["length",70],["width",40],["depth",110],["thickness",.4]].map(([n,v])=>`<label>${n} (mm)<input type="number" id="${n}" value="${v}" step="any"></label>`).join("")+`<button id="go">Banao</button><button id="pdf">PDF download</button>`;
+  const read=()=>Object.fromEntries(["length","width","depth","thickness"].map(n=>[n,+$(n).value]));
+  $("pdf").onclick=async()=>{
+    const body=read();
+    const res=await fetch("/api/dieline/reverse-tuck/pdf",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    if(!res.ok){const e=await res.json().catch(()=>({}));$("msg").textContent=typeof e.detail==="string"?e.detail:"PDF nahi ban payi.";return;}
+    const a=document.createElement("a");a.href=URL.createObjectURL(await res.blob());
+    a.download=`dieline_${body.length}x${body.width}x${body.depth}.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  };
   const load=async()=>{
-    const body={};for(const n of ["length","width","depth","thickness"])body[n]=+$(n).value;
+    const body=read();
     const res=await fetch("/api/dieline/reverse-tuck/geometry",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     if(!res.ok){const e=await res.json();$("msg").textContent=typeof e.detail==="string"?e.detail:"Size sahi nahi hai.";return;}
     $("msg").textContent="Box ghumane ke liye drag karo.";build(await res.json());

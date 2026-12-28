@@ -52,6 +52,10 @@ source venv/bin/activate      # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
+PDF/PNG export needs the native Cairo library. On Windows install the
+[GTK3 runtime](https://github.com/tschoonj/GTK-for-Windows-Runtime-Environment-Installer/releases);
+on macOS `brew install cairo`; on Ubuntu `sudo apt install libcairo2`.
+
 ## Running locally
 
 ```bash
