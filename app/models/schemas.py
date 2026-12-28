@@ -13,7 +13,8 @@ class DielineRequest(BaseModel):
     depth: float = Field(..., gt=0, description="Box depth/height (D) in mm")
 
     glue_flap: Optional[float] = Field(None, gt=0, description="Glue flap width in mm")
-    tuck_flap_depth: Optional[float] = Field(None, gt=0, description="Top/bottom tuck flap depth in mm")
+    tuck_flap_depth: Optional[float] = Field(None, gt=0, description="Tuck tongue depth in mm")
+    thickness: float = Field(0.4, ge=0, le=3, description="Board thickness in mm")
     dust_flap_depth: Optional[float] = Field(None, gt=0, description="Side dust flap depth in mm")
 
     class Config:

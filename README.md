@@ -112,6 +112,14 @@ Request body:
 }
 ```
 
+## 3D folding preview
+
+Run the server and open `http://127.0.0.1:8000/preview`. It draws from
+`POST /api/dieline/reverse-tuck/geometry`, the same panel data as the dieline.
+
+Not included yet: friction/slit locks, full board-thickness compensation,
+DXF export and artwork on the 3D box.
+
 ## Testing
 
 ```bash

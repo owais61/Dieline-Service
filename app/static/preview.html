@@ -1,0 +1,111 @@
+<title>Reverse Tuck Preview</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+ :root{--bg:#f4f5f7;--card:#fff;--ink:#1b1f27;--mute:#5d6573;--line:#d8dbe1}
+ @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#14161a;--card:#1d2026;--ink:#eceef2;--mute:#a0a7b4;--line:#333842}}
+ :root[data-theme=dark]{--bg:#14161a;--card:#1d2026;--ink:#eceef2;--mute:#a0a7b4;--line:#333842}
+ body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
+ main{max-width:720px;margin:auto;display:grid;gap:12px}
+ h1{font-size:20px;margin:0}
+ .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+ #view{height:58vh;min-height:320px;padding:0;overflow:hidden;touch-action:none}
+ input[type=range]{width:100%}
+ .row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+ label{display:grid;font-size:12px;color:var(--mute)}
+ input[type=number]{width:74px}
+ input,button,select{font:inherit;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+ svg{width:100%;height:auto;background:#fff;border-radius:6px}
+ p{margin:0;color:var(--mute);font-size:13px}
+</style>
+<main>
+ <h1>Reverse Tuck Box: fold preview</h1>
+ <div class="card row" id="controls"></div>
+ <div class="card" id="view"></div>
+ <div class="card"><label>Fold (flat → band box)<input id="fold" type="range" min="0" max="1" step="0.005" value="0.82"></label>
+  <p id="msg">Box ghumane ke liye drag karo.</p></div>
+ <div class="card" id="flat"></div>
+ <p>Flap sizes abhi standard andaze par hain. Production se pehle sample fold karke check karein.</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const view=$("view"),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(35,1,1,20000);
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));view.appendChild(renderer.domElement);
+const spin=new THREE.Group();scene.add(spin);spin.rotation.set(.45,-.6,0);
+let joints=[],data=null,radius=200;
+
+function progress(stage,f){
+  const span={body:[0,.55],dust:[.55,.7],closure:[.7,1]}[stage];
+  return Math.min(1,Math.max(0,(f-span[0])/(span[1]-span[0])));
+}
+function build(d){
+  data=d;spin.clear();joints=[];
+  const root=new THREE.Group(),groups={},origins={};spin.add(root);
+  for(const p of d.panels){
+    const o=p.hinge?p.hinge[0]:p.points[0];
+    origins[p.id]=o;
+    const g=new THREE.Group();groups[p.id]=g;
+    const local=p.points.map(([x,y])=>new THREE.Vector2(x-o[0],o[1]-y));
+    const geo=new THREE.ShapeGeometry(new THREE.Shape(local));
+    const off={polygonOffset:true,polygonOffsetFactor:p.stage==="dust"||p.id==="glue"?2:0};
+    g.add(new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:p.stage==="body"?0xc9a26b:p.stage==="dust"?0xa9824f:0xdcb97f,side:THREE.DoubleSide,...off})));
+    const edge=new THREE.BufferGeometry().setFromPoints([...local,local[0]].map(v=>new THREE.Vector3(v.x,v.y,0)));
+    g.add(new THREE.Line(edge,new THREE.LineBasicMaterial({color:0x5a4327})));
+    if(!p.parent){g.position.set(o[0],-o[1],0);root.add(g);continue;}
+    const po=origins[p.parent];
+    g.position.set(o[0]-po[0],po[1]-o[1],0);groups[p.parent].add(g);
+    const axis=new THREE.Vector3(p.hinge[1][0]-o[0],o[1]-p.hinge[1][1],0).normalize();
+    const mid=local.reduce((a,v)=>a.add(v),new THREE.Vector2()).divideScalar(local.length);
+    const sign=-Math.sign(axis.x*mid.y-axis.y*mid.x);
+    joints.push({g,axis,sign,stage:p.stage});
+  }
+  radius=Math.hypot(d.blank_width,d.blank_height)/2;
+  fold();drawFlat(d);
+}
+function fold(){
+  const f=+$("fold").value;
+  for(const j of joints)j.g.quaternion.setFromAxisAngle(j.axis,j.sign*progress(j.stage,f)*Math.PI/2*(j.stage==="dust"?1.015:1));
+  const root=spin.children[0];root.position.set(0,0,0);
+  const r=spin.rotation.clone();spin.rotation.set(0,0,0);spin.updateMatrixWorld(true);
+  const box=new THREE.Box3().setFromObject(root),c=box.getCenter(new THREE.Vector3());
+  radius=box.getSize(new THREE.Vector3()).length()/2;
+  root.position.sub(c);spin.rotation.copy(r);draw();
+}
+function draw(){
+  const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h);cam.aspect=w/h;
+  const half=Math.tan(cam.fov*Math.PI/360)*Math.min(1,cam.aspect);
+  cam.position.z=radius/half*1.02;cam.updateProjectionMatrix();renderer.render(scene,cam);
+}
+function drawFlat(d){
+  const hinges=new Set(d.panels.filter(p=>p.hinge).map(p=>JSON.stringify([...p.hinge].sort())));
+  let cut="",crease="";
+  for(const p of d.panels)p.points.forEach((a,i)=>{
+    const b=p.points[(i+1)%p.points.length];
+    if(!hinges.has(JSON.stringify([a,b].sort())))cut+=`M${a}L${b}`;
+  });
+  for(const p of d.panels)if(p.hinge)crease+=`M${p.hinge[0]}L${p.hinge[1]}`;
+  $("flat").innerHTML=`<svg viewBox="-5 -5 ${d.blank_width+10} ${d.blank_height+10}" fill="none" stroke-width="0.6">
+   <path d="${cut}" stroke="red"/><path d="${crease}" stroke="green" stroke-dasharray="3 2"/></svg>
+   <p>Blank: ${+d.blank_width.toFixed(1)} × ${+d.blank_height.toFixed(1)} mm · laal = cut, hara = crease</p>`;
+}
+let last=null;
+view.onpointerdown=e=>{last=[e.clientX,e.clientY];view.setPointerCapture(e.pointerId)};
+view.onpointerup=view.onpointercancel=()=>last=null;
+view.onpointermove=e=>{if(!last)return;spin.rotation.y+=(e.clientX-last[0])*.01;spin.rotation.x+=(e.clientY-last[1])*.01;last=[e.clientX,e.clientY];draw()};
+$("fold").oninput=fold;addEventListener("resize",draw);
+
+if(window.DEMO){
+  $("controls").innerHTML=`<label>Box size (L × W × D mm)<select id="size">${DEMO.map((d,i)=>`<option value="${i}">${d.name}</option>`).join("")}</select></label>`;
+  $("size").onchange=e=>build(DEMO[e.target.value].data);build(DEMO[0].data);
+}else{
+  $("controls").innerHTML=[["length",70],["width",40],["depth",110],["thickness",.4]].map(([n,v])=>`<label>${n} (mm)<input type="number" id="${n}" value="${v}" step="any"></label>`).join("")+`<button id="go">Banao</button>`;
+  const load=async()=>{
+    const body={};for(const n of ["length","width","depth","thickness"])body[n]=+$(n).value;
+    const res=await fetch("/api/dieline/reverse-tuck/geometry",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    if(!res.ok){const e=await res.json();$("msg").textContent=typeof e.detail==="string"?e.detail:"Size sahi nahi hai.";return;}
+    $("msg").textContent="Box ghumane ke liye drag karo.";build(await res.json());
+  };
+  $("go").onclick=load;load();
+}
+</script>

@@ -20,6 +20,7 @@ def _generate_svg_string(payload: DielineRequest) -> str:
         glue_flap=payload.glue_flap,
         tuck_flap_depth=payload.tuck_flap_depth,
         dust_flap_depth=payload.dust_flap_depth,
+        thickness=payload.thickness,
     )
     header_lines = [
         "Reverse Tuck Box - Dieline",
@@ -34,6 +35,15 @@ def _generate_svg_string(payload: DielineRequest) -> str:
         dimensions=geometry.get("dimensions"),
         header_lines=header_lines,
     )
+
+
+@router.post("/reverse-tuck/geometry")
+def reverse_tuck_geometry(payload: DielineRequest):
+    """Panel tree used by the 3D folding preview."""
+    g = ReverseTuckBox().generate(**payload.model_dump(
+        include={"length", "width", "depth", "glue_flap", "tuck_flap_depth",
+                 "dust_flap_depth", "thickness"}))
+    return {k: g[k] for k in ("blank_width", "blank_height", "panels")}
 
 
 @router.post("/reverse-tuck/svg")
@@ -72,6 +82,7 @@ def _run_nesting(payload: SheetLayoutRequest):
         glue_flap=payload.glue_flap,
         tuck_flap_depth=payload.tuck_flap_depth,
         dust_flap_depth=payload.dust_flap_depth,
+        thickness=payload.thickness,
     )
     sheet_w_mm = to_mm(payload.sheet_width, payload.unit)
     sheet_h_mm = to_mm(payload.sheet_height, payload.unit)
