@@ -4,7 +4,7 @@ Sheet layout search.
 Tries several arrangements of the blank on the usable area of a sheet and
 keeps the one with the most boxes:
   - straight grid, upright or turned 90 degrees
-  - rows that interlock, optionally turning every second row 180 degrees
+  - rows or columns that interlock, optionally turning every second one 180 degrees
   - two blocks with different directions, to fill a leftover strip
 
 It returns the best layout it finds. It is not a proof of the true maximum.
@@ -116,6 +116,13 @@ def calculate_nesting(sheet_width_mm, sheet_height_mm, geometry, margin_mm=5.0,
     turned_panels = [{"points": [(bw - x, bh - y) for x, y in p["points"]]} for p in panels]
     shapes = (_profiles(panels, bw, step), _profiles(turned_panels, bw, step))
 
+    # The same search on the blank mirrored across its diagonal interlocks columns.
+    def mirrored(ps):
+        return [{"points": [(y, x) for x, y in p["points"]]} for p in ps]
+
+    step_y = max(1.0, bh / 300)
+    side_shapes = (_profiles(mirrored(panels), bh, step_y), _profiles(mirrored(turned_panels), bh, step_y))
+
     candidates = []  # (name, [matrix, ...])
 
     def place(x, y, flipped, rotated, ox=0.0, oy=0.0):
@@ -133,6 +140,9 @@ def calculate_nesting(sheet_width_mm, sheet_height_mm, geometry, margin_mm=5.0,
         candidates.append((f"Interlocked rows, {angle}",
                            [place(x, y, fl, turn) for x, y, fl in
                             _interlocked(fw, fh, bw, bh, gap_mm, shapes, step)]))
+        candidates.append((f"Interlocked columns, {angle}",
+                           [place(x, y, fl, turn) for y, x, fl in
+                            _interlocked(fh, fw, bh, bw, gap_mm, side_shapes, step_y)]))
 
     if not keep_grain:
         for first_turned in (False, True):
