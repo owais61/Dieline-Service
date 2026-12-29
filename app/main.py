@@ -33,4 +33,4 @@ def preview():
 
 @app.get("/")
 def health_check():
-    return {"status": "ok", "service": APP_NAME}
+    return RedirectResponse(url="/preview")
