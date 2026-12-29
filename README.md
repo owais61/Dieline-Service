@@ -64,6 +64,12 @@ uvicorn app.main:app --reload --port 8000
 
 Then open `http://127.0.0.1:8000/docs` for the interactive Swagger UI.
 
+## Deploy (Render, free)
+
+New > Web Service > this repo. Language: Docker, instance type: Free.
+The preview page is at `https://<app-name>.onrender.com/preview`.
+There is no login, so anyone with the link can use it.
+
 ## API Endpoints
 
 ### Single box

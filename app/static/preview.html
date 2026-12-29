@@ -5,32 +5,56 @@
  @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#14161a;--card:#1d2026;--ink:#eceef2;--mute:#a0a7b4;--line:#333842}}
  :root[data-theme=dark]{--bg:#14161a;--card:#1d2026;--ink:#eceef2;--mute:#a0a7b4;--line:#333842}
  body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
- main{max-width:720px;margin:auto;display:grid;gap:12px}
+ *{box-sizing:border-box}
+ main{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+ [hidden]{display:none!important}
+ .results{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr))}
+ .results>*{min-width:0}
+ .stack{display:grid;gap:12px;align-content:start}
  h1{font-size:20px;margin:0}
  h2{font-size:16px;margin:0 0 8px}
  #sheet p{margin:8px 0}
  #sheetwrap{overflow:auto}
- #sheetimg{width:100%;background:#fff;border-radius:6px;cursor:zoom-in}
- #sheetimg.zoom{width:300%;max-width:none;cursor:zoom-out}
+ #sheetimg{width:100%;max-height:85vh;object-fit:contain;background:#fff;border-radius:6px;cursor:zoom-in}
+ #sheetimg.zoom{width:300%;max-width:none;max-height:none;cursor:zoom-out}
  #controls{display:grid;gap:10px}
  #controls b{font-size:14px}
  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
- #view{height:58vh;min-height:320px;padding:0;overflow:hidden;touch-action:none}
+ #view{height:62vh;min-height:320px;padding:0;overflow:hidden;touch-action:none}
  input[type=range]{width:100%}
  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
  label{display:grid;font-size:12px;color:var(--mute)}
  input[type=number]{width:74px}
  input,button,select{font:inherit;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
- svg{width:100%;height:auto;background:#fff;border-radius:6px}
+ svg{width:100%;height:auto;max-height:72vh;background:#fff;border-radius:6px}
  p{margin:0;color:var(--mute);font-size:13px}
+ button{cursor:pointer;min-height:38px;padding:6px 16px}
+ button:disabled{opacity:.55;cursor:wait}
+ #go{background:#1f6feb;border-color:#1f6feb;color:#fff;font-weight:600}
+ #status{margin-top:8px;padding:10px 12px;border-radius:8px;border:1px solid var(--line);font-weight:600;display:flex;gap:10px;align-items:center}
+ #status:empty{display:none}
+ #status.busy{border-color:#1f6feb}
+ #status.busy::before{content:"";flex:none;width:16px;height:16px;border:3px solid var(--line);border-top-color:#1f6feb;border-radius:50%;animation:spin .8s linear infinite}
+ #status.ok{border-color:#1a7f37;background:#1a7f3722}
+ #status.stale{border-color:#bf8700;background:#bf870022}
+ #status.error{border-color:#cf222e;background:#cf222e22}
+ .results,#sheet{transition:opacity .2s}
+ .loading{opacity:.4}
+ .flash{animation:flash 1.2s ease-out}
+ @keyframes spin{to{transform:rotate(360deg)}}
+ @keyframes flash{0%,35%{box-shadow:0 0 0 4px #1a7f37}100%{box-shadow:0 0 0 4px transparent}}
 </style>
 <main>
  <h1>Reverse Tuck Box: fold preview</h1>
  <div class="card row" id="controls"></div>
+ <div class="results">
+ <div class="stack">
  <div class="card" id="view"></div>
  <div class="card"><label>Fold (flat → closed box)<input id="fold" type="range" min="0" max="1" step="0.005" value="0.82"></label>
   <p id="msg">Drag the box to rotate it.</p></div>
+ </div>
  <div class="card" id="flat"></div>
+ </div>
  <div class="card" id="sheet" hidden>
   <h2>Full sheet: where each box is cut</h2>
   <p id="sheetmsg"></p>
@@ -116,24 +140,11 @@ if(window.DEMO){
   const field=([n,t,v])=>`<label>${t}<input type="number" id="${n}" ${v===""?'placeholder="auto"':`value="${v}"`} step="any"></label>`;
   $("controls").innerHTML=`<b>Box (mm)</b><div class="row">${[["length","length",70],["width","width",40],["depth","depth",110],["thickness","thickness",.4],["glue_flap","glue flap",""],["tuck_flap_depth","tuck flap",""],["dust_flap_depth","dust flap",""]].map(field).join("")}</div>
    <b>Sheet</b><div class="row">${[["sheet_width","sheet width",36],["sheet_height","sheet height",25]].map(field).join("")}<label>sheet unit<select id="unit"><option value="inch">inch</option><option value="mm">mm</option></select></label>${[["gripper","gripper (mm)",12],["margin","side margin (mm)",5],["tail","top margin (mm)",5],["gap","box gap (mm)",3]].map(field).join("")}<label><span>keep grain direction</span><input type="checkbox" id="keep_grain"></label></div>
-   <div class="row"><button id="go">Generate</button><button id="pdf">Box PDF</button><button id="sheetpdf">Sheet PDF</button></div>`;
+   <div class="row"><button id="go">Generate</button><button id="pdf">Box PDF</button><button id="sheetpdf">Sheet PDF</button></div><div id="status" role="status" aria-live="polite"></div>`;
   const read=()=>{
     const body=Object.fromEntries(["length","width","depth","thickness"].map(n=>[n,+$(n).value]));
     for(const n of ["glue_flap","tuck_flap_depth","dust_flap_depth"])if($(n).value!=="")body[n]=+$(n).value;
     return body;
-  };
-  $("pdf").onclick=async()=>{
-    const body=read();
-    const res=await fetch("/api/dieline/reverse-tuck/pdf",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-    if(!res.ok){const e=await res.json().catch(()=>({}));$("msg").textContent=typeof e.detail==="string"?e.detail:"Could not create the PDF.";return;}
-    const a=document.createElement("a");a.href=URL.createObjectURL(await res.blob());
-    a.download=`dieline_${body.length}x${body.width}x${body.depth}.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  };
-  const load=async()=>{
-    const body=read();
-    const res=await fetch("/api/dieline/reverse-tuck/geometry",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-    if(!res.ok){const e=await res.json();$("msg").textContent=typeof e.detail==="string"?e.detail:"Please check the values.";return;}
-    $("msg").textContent="Drag the box to rotate it.";build(await res.json());
   };
   $("sheet").hidden=false;
   const sheetBody=()=>{
@@ -141,29 +152,78 @@ if(window.DEMO){
     for(const n of ["sheet_width","sheet_height","gripper","margin","tail","gap"])b[n]=+$(n).value;
     return b;
   };
-  const post=async(kind,body)=>{
-    const res=await fetch("/api/dieline/reverse-tuck/sheet-layout/"+kind,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const api=async(path,body)=>{
+    let res;
+    try{res=await fetch("/api/dieline/reverse-tuck/"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});}
+    catch{throw new Error("Could not reach the server. Wait a minute and try again.");}
     if(res.ok)return res;
     const e=await res.json().catch(()=>({}));
     throw new Error(typeof e.detail==="string"?e.detail:"Please check the values.");
   };
-  const busy=async(work)=>{
-    $("go").disabled=$("sheetpdf").disabled=true;$("sheetmsg").textContent="Working…";
-    try{await work();}catch(err){$("sheetmsg").textContent=err.message;$("sheetimg").hidden=true;}
-    $("go").disabled=$("sheetpdf").disabled=false;
+  const status=(kind,text)=>{$("status").className=kind;$("status").textContent=text;};
+  const panels=[document.querySelector(".results"),$("sheet")];
+  const save=(blob,name)=>{
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   };
+  const busy=async(button,working,work)=>{
+    const buttons=["go","pdf","sheetpdf"].map($),label=button.textContent,started=Date.now();
+    buttons.forEach(x=>x.disabled=true);button.textContent=working;status("busy",working);
+    const slow=setTimeout(()=>status("busy","Still working. The server may be waking up, this can take about a minute."),5000);
+    let done,error;
+    try{done=await work();}catch(err){error=err;}
+    // keep the spinner visible long enough to be noticed
+    await new Promise(r=>setTimeout(r,Math.max(0,500-(Date.now()-started))));
+    clearTimeout(slow);panels.forEach(x=>x.classList.remove("loading"));
+    buttons.forEach(x=>x.disabled=false);button.textContent=label;
+    if(error)status("error","✗ "+error.message);else status("ok","✓ "+done);
+  };
+  let playing=0;
+  const playFold=()=>{
+    cancelAnimationFrame(playing);
+    const target=.82,start=performance.now();
+    const step=now=>{
+      const t=Math.min(1,Math.max(0,(now-start)/1400));
+      $("fold").value=target*t;fold();
+      if(t<1)playing=requestAnimationFrame(step);
+    };
+    playing=requestAnimationFrame(step);
+  };
+  $("fold").addEventListener("pointerdown",()=>cancelAnimationFrame(playing));
+  const flash=el=>{el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash");};
   const show=async(body)=>{
-    const info=await(await post("info",body)).json();
-    const svg=await(await post("svg",body)).blob();
-    URL.revokeObjectURL($("sheetimg").src);$("sheetimg").src=URL.createObjectURL(svg);$("sheetimg").hidden=false;
-    $("sheetmsg").textContent=`Maximum found: ${info.total_boxes} boxes per sheet · ${info.layout} · waste ${info.waste_percent}% · straight grid gives ${info.straight_grid_boxes}`;
+    try{
+      const info=await(await api("sheet-layout/info",body)).json();
+      const svg=await(await api("sheet-layout/svg",body)).blob();
+      URL.revokeObjectURL($("sheetimg").src);$("sheetimg").src=URL.createObjectURL(svg);$("sheetimg").hidden=false;
+      $("sheetmsg").textContent=`Maximum found: ${info.total_boxes} boxes per sheet · ${info.layout} · waste ${info.waste_percent}% · straight grid gives ${info.straight_grid_boxes}`;
+      return info;
+    }catch(err){$("sheetmsg").textContent=err.message;$("sheetimg").hidden=true;throw err;}
   };
-  $("go").onclick=()=>{load();busy(()=>show(sheetBody()));};$("go").onclick();
-  $("sheetimg").onclick=()=>$("sheetimg").classList.toggle("zoom");
-  $("sheetpdf").onclick=()=>busy(async()=>{
-    const body=sheetBody();await show(body);
-    const a=document.createElement("a");a.href=URL.createObjectURL(await(await post("pdf",body)).blob());
-    a.download="sheet_layout.pdf";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  const generate=()=>busy($("go"),"Generating…",async()=>{
+    const box=read(),sheet=sheetBody();
+    panels.forEach(x=>x.classList.add("loading"));
+    const data=await(await api("geometry",box)).json();
+    build(data);
+    const info=await show(sheet);
+    panels.forEach(x=>{x.classList.remove("loading");flash(x);});
+    playFold();
+    return `Generated ${box.length} × ${box.width} × ${box.depth} mm · ${info.total_boxes} boxes per sheet (${new Date().toLocaleTimeString()})`;
   });
+  $("go").onclick=generate;
+  $("pdf").onclick=()=>busy($("pdf"),"Making PDF…",async()=>{
+    const body=read();
+    save(await(await api("pdf",body)).blob(),`dieline_${body.length}x${body.width}x${body.depth}.pdf`);
+    return "Box PDF downloaded. Check your Downloads folder.";
+  });
+  $("sheetpdf").onclick=()=>busy($("sheetpdf"),"Making PDF…",async()=>{
+    const body=sheetBody();await show(body);
+    save(await(await api("sheet-layout/pdf",body)).blob(),"sheet_layout.pdf");
+    return "Sheet PDF downloaded. Check your Downloads folder.";
+  });
+  $("controls").oninput=()=>{if(!$("go").disabled)status("stale","Values changed. Press Generate to update.");};
+  $("controls").onkeydown=e=>{if(e.key==="Enter"&&e.target.tagName==="INPUT"&&!$("go").disabled)generate();};
+  generate();
+  $("sheetimg").onclick=()=>$("sheetimg").classList.toggle("zoom");
 }
 </script>

@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: dieline-service
+    runtime: docker
+    plan: free
+    healthCheckPath: /
