@@ -15,8 +15,8 @@
  h2{font-size:16px;margin:0 0 8px}
  #sheet p{margin:8px 0}
  #sheetwrap{overflow:auto}
- #sheetimg{width:100%;max-height:85vh;object-fit:contain;background:#fff;border-radius:6px;cursor:zoom-in}
- #sheetimg.zoom{width:300%;max-width:none;max-height:none;cursor:zoom-out}
+ #sheetimg{width:100%;background:#fff;border-radius:6px;cursor:zoom-in}
+ #sheetimg.zoom{width:300%;max-width:none;cursor:zoom-out}
  #controls{display:grid;gap:10px}
  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
  #view{height:62vh;min-height:320px;padding:0;overflow:hidden;touch-action:none}
@@ -203,10 +203,19 @@ if(window.DEMO){
   $("play").onclick=()=>playing?stopFold():playFold();
   for(const type of ["pointerdown","keydown","input"])$("fold").addEventListener(type,stopFold);
   const flash=el=>{el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash");};
+  // on screen only: turn a tall sheet on its side so it uses the full width
+  const landscape=async blob=>{
+    const doc=new DOMParser().parseFromString(await blob.text(),"image/svg+xml"),svg=doc.documentElement;
+    const [,,w,h]=svg.getAttribute("viewBox").split(/[ ,]+/).map(Number);
+    if(h<=w)return blob;
+    svg.setAttribute("width",w);svg.setAttribute("height",h);
+    const turned=`<svg xmlns="http://www.w3.org/2000/svg" width="${h}" height="${w}" viewBox="0 0 ${h} ${w}"><g transform="translate(0,${w}) rotate(-90)">${new XMLSerializer().serializeToString(svg)}</g></svg>`;
+    return new Blob([turned],{type:"image/svg+xml"});
+  };
   const show=async(body)=>{
     try{
       const info=await(await api("sheet-layout/info",body)).json();
-      const svg=await(await api("sheet-layout/svg",body)).blob();
+      const svg=await landscape(await(await api("sheet-layout/svg",body)).blob());
       URL.revokeObjectURL($("sheetimg").src);$("sheetimg").src=URL.createObjectURL(svg);$("sheetimg").hidden=false;
       $("sheetmsg").textContent=`Maximum found: ${info.total_boxes} boxes per sheet · ${info.layout} · waste ${info.waste_percent}% · straight grid gives ${info.straight_grid_boxes}`;
       return info;
