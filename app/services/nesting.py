@@ -92,6 +92,53 @@ def _interlocked(uw, uh, bw, bh, gap, shapes, step):
     return best
 
 
+def _compact(placements, panels, axis, start, gap, step=0.5):
+    """
+    Slides every box towards the left (axis 0) or top (axis 1) until it is
+    exactly `gap` from the box or margin that stops it. Boxes only ever move
+    closer to the start, so the layout stays on the sheet.
+    """
+    other = 1 - axis
+    # Boxes already `gap` or more apart sideways must not block each other.
+    reach = max(0, int(math.ceil(gap / step)) - 2)
+    boxes = []
+    for index, (a, b, c, d, e, f) in enumerate(placements):
+        polys = [[(a * x + c * y + e, b * x + d * y + f) for x, y in p["points"]] for p in panels]
+        low = min(p[other] for poly in polys for p in poly)
+        first = int(low // step)
+        # Re-express as (position across, position along) for _profiles.
+        local = [{"points": [(p[other] - first * step, p[axis]) for p in poly]} for poly in polys]
+        width = max(x for poly in local for x, _ in poly["points"])
+        near, far = _profiles(local, width, step)
+        boxes.append((min(near), index, first, near, far))
+
+    shifts = [0.0] * len(boxes)
+    for _ in range(4):  # a box can move again once the one ahead of it has moved
+        changed = False
+        for lead, index, first, near, far in sorted(boxes):
+            room = lead - shifts[index] - start
+            for _, o_index, o_first, o_near, o_far in boxes:
+                offset = first - o_first
+                if o_index == index or offset > len(o_far) + reach or -offset > len(near) + reach:
+                    continue
+                o_shift = shifts[o_index]
+                for i, edge in enumerate(near):
+                    for j in range(max(0, i + offset - reach), min(len(o_far), i + offset + reach + 1)):
+                        # Only what lies ahead of this box can stop it.
+                        if o_near[j] - o_shift <= edge - shifts[index]:
+                            room = min(room, edge - shifts[index] - (o_far[j] - o_shift) - gap)
+            if room > 0.01:
+                shifts[index] += room
+                changed = True
+        if not changed:
+            break
+
+    moved = [list(m) for m in placements]
+    for index, shift in enumerate(shifts):
+        moved[index][4 + axis] -= shift
+    return [tuple(m) for m in moved]
+
+
 def calculate_nesting(sheet_width_mm, sheet_height_mm, geometry, margin_mm=5.0,
                       gripper_mm=12.0, tail_mm=5.0, gap_mm=3.0, keep_grain=False) -> dict:
     """
@@ -171,6 +218,10 @@ def calculate_nesting(sheet_width_mm, sheet_height_mm, geometry, margin_mm=5.0,
     name, placements = max(candidates, key=lambda c: len(c[1]))
     if not placements:
         raise ValueError("Box does not fit on the sheet at all.")
+
+    # Close up the slack that uneven flaps leave between boxes.
+    for axis, start in ((0, margin_mm), (1, tail_mm)):
+        placements = _compact(placements, panels, axis, start, gap_mm)
 
     area = 0.0
     for p in panels:

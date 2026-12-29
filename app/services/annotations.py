@@ -45,7 +45,10 @@ def _nearest(profiles, step):
         for j, b in enumerate(profiles):
             if i == j:
                 continue
-            gaps = [(b[s][0] - a[s][1], s) for s in a.keys() & b.keys() if b[s][0] >= a[s][1] - 0.01]
+            shared = a.keys() & b.keys()
+            if len(shared) < 0.25 * min(len(a), len(b)):
+                continue  # only the tips pass each other: a diagonal neighbour
+            gaps = [(b[s][0] - a[s][1], s) for s in shared if b[s][0] >= a[s][1] - 0.01]
             if gaps:
                 distance = min(g for g, _ in gaps)
                 strips = sorted(s for g, s in gaps if g - distance < 0.05)
