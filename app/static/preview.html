@@ -9,6 +9,11 @@
  h1{font-size:20px;margin:0}
  h2{font-size:16px;margin:0 0 8px}
  #sheet p{margin:8px 0}
+ #sheetwrap{overflow:auto}
+ #sheetimg{width:100%;background:#fff;border-radius:6px;cursor:zoom-in}
+ #sheetimg.zoom{width:300%;max-width:none;cursor:zoom-out}
+ #controls{display:grid;gap:10px}
+ #controls b{font-size:14px}
  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
  #view{height:58vh;min-height:320px;padding:0;overflow:hidden;touch-action:none}
  input[type=range]{width:100%}
@@ -27,20 +32,10 @@
   <p id="msg">Drag the box to rotate it.</p></div>
  <div class="card" id="flat"></div>
  <div class="card" id="sheet" hidden>
-  <h2>Sheet layout</h2>
-  <div class="row">
-   <label>sheet width<input type="number" id="sheet_width" value="36" step="any"></label>
-   <label>sheet height<input type="number" id="sheet_height" value="25" step="any"></label>
-   <label>unit<select id="unit"><option value="inch">inch</option><option value="mm">mm</option></select></label>
-   <label>gripper (mm)<input type="number" id="gripper" value="12" step="any"></label>
-   <label>side margin (mm)<input type="number" id="margin" value="5" step="any"></label>
-   <label>top margin (mm)<input type="number" id="tail" value="5" step="any"></label>
-   <label>box gap (mm)<input type="number" id="gap" value="3" step="any"></label>
-   <label><span>keep grain direction</span><input type="checkbox" id="keep_grain"></label>
-   <button id="fit">Fit boxes</button><button id="sheetpdf">Sheet PDF</button>
-  </div>
-  <p id="sheetmsg">Uses the box size above. The gripper strip is on the bottom edge.</p>
-  <img id="sheetimg" alt="Sheet layout" hidden style="width:100%;background:#fff;border-radius:6px">
+  <h2>Full sheet: where each box is cut</h2>
+  <p id="sheetmsg"></p>
+  <div id="sheetwrap"><img id="sheetimg" alt="All boxes placed on the sheet" hidden></div>
+  <p>Red = cut, green = crease, grey strip = gripper. Click the sheet to zoom.</p>
  </div>
  <p>Default flap sizes are assumptions. Fold-test a sample before production.</p>
 </main>
@@ -117,7 +112,10 @@ if(window.DEMO){
   $("controls").innerHTML=`<label>Box size (L × W × D mm)<select id="size">${DEMO.map((d,i)=>`<option value="${i}">${d.name}</option>`).join("")}</select></label>`;
   $("size").onchange=e=>build(DEMO[e.target.value].data);build(DEMO[0].data);
 }else{
-  $("controls").innerHTML=[["length",70],["width",40],["depth",110],["thickness",.4]].map(([n,v])=>`<label>${n} (mm)<input type="number" id="${n}" value="${v}" step="any"></label>`).join("")+[["glue_flap","glue flap"],["tuck_flap_depth","tuck flap"],["dust_flap_depth","dust flap"]].map(([n,t])=>`<label>${t} (mm)<input type="number" id="${n}" placeholder="auto" step="any"></label>`).join("")+`<button id="go">Generate</button><button id="pdf">PDF download</button>`;
+  const field=([n,t,v])=>`<label>${t}<input type="number" id="${n}" ${v===""?'placeholder="auto"':`value="${v}"`} step="any"></label>`;
+  $("controls").innerHTML=`<b>Box (mm)</b><div class="row">${[["length","length",70],["width","width",40],["depth","depth",110],["thickness","thickness",.4],["glue_flap","glue flap",""],["tuck_flap_depth","tuck flap",""],["dust_flap_depth","dust flap",""]].map(field).join("")}</div>
+   <b>Sheet</b><div class="row">${[["sheet_width","sheet width",36],["sheet_height","sheet height",25]].map(field).join("")}<label>sheet unit<select id="unit"><option value="inch">inch</option><option value="mm">mm</option></select></label>${[["gripper","gripper (mm)",12],["margin","side margin (mm)",5],["tail","top margin (mm)",5],["gap","box gap (mm)",3]].map(field).join("")}<label><span>keep grain direction</span><input type="checkbox" id="keep_grain"></label></div>
+   <div class="row"><button id="go">Generate</button><button id="pdf">Box PDF</button><button id="sheetpdf">Sheet PDF</button></div>`;
   const read=()=>{
     const body=Object.fromEntries(["length","width","depth","thickness"].map(n=>[n,+$(n).value]));
     for(const n of ["glue_flap","tuck_flap_depth","dust_flap_depth"])if($(n).value!=="")body[n]=+$(n).value;
@@ -136,7 +134,6 @@ if(window.DEMO){
     if(!res.ok){const e=await res.json();$("msg").textContent=typeof e.detail==="string"?e.detail:"Please check the values.";return;}
     $("msg").textContent="Drag the box to rotate it.";build(await res.json());
   };
-  $("go").onclick=load;load();
   $("sheet").hidden=false;
   const sheetBody=()=>{
     const b={...read(),unit:$("unit").value,keep_grain:$("keep_grain").checked};
@@ -150,17 +147,18 @@ if(window.DEMO){
     throw new Error(typeof e.detail==="string"?e.detail:"Please check the values.");
   };
   const busy=async(work)=>{
-    $("fit").disabled=$("sheetpdf").disabled=true;$("sheetmsg").textContent="Working…";
+    $("go").disabled=$("sheetpdf").disabled=true;$("sheetmsg").textContent="Working…";
     try{await work();}catch(err){$("sheetmsg").textContent=err.message;$("sheetimg").hidden=true;}
-    $("fit").disabled=$("sheetpdf").disabled=false;
+    $("go").disabled=$("sheetpdf").disabled=false;
   };
   const show=async(body)=>{
     const info=await(await post("info",body)).json();
     const svg=await(await post("svg",body)).blob();
     URL.revokeObjectURL($("sheetimg").src);$("sheetimg").src=URL.createObjectURL(svg);$("sheetimg").hidden=false;
-    $("sheetmsg").textContent=`${info.total_boxes} boxes per sheet · ${info.layout} · waste ${info.waste_percent}% · straight grid gives ${info.straight_grid_boxes}`;
+    $("sheetmsg").textContent=`Maximum found: ${info.total_boxes} boxes per sheet · ${info.layout} · waste ${info.waste_percent}% · straight grid gives ${info.straight_grid_boxes}`;
   };
-  $("fit").onclick=()=>busy(()=>show(sheetBody()));
+  $("go").onclick=()=>{load();busy(()=>show(sheetBody()));};$("go").onclick();
+  $("sheetimg").onclick=()=>$("sheetimg").classList.toggle("zoom");
   $("sheetpdf").onclick=()=>busy(async()=>{
     const body=sheetBody();await show(body);
     const a=document.createElement("a");a.href=URL.createObjectURL(await(await post("pdf",body)).blob());
