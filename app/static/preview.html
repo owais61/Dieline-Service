@@ -99,8 +99,12 @@ if(window.DEMO){
   $("controls").innerHTML=`<label>Box size (L × W × D mm)<select id="size">${DEMO.map((d,i)=>`<option value="${i}">${d.name}</option>`).join("")}</select></label>`;
   $("size").onchange=e=>build(DEMO[e.target.value].data);build(DEMO[0].data);
 }else{
-  $("controls").innerHTML=[["length",70],["width",40],["depth",110],["thickness",.4]].map(([n,v])=>`<label>${n} (mm)<input type="number" id="${n}" value="${v}" step="any"></label>`).join("")+`<button id="go">Banao</button><button id="pdf">PDF download</button>`;
-  const read=()=>Object.fromEntries(["length","width","depth","thickness"].map(n=>[n,+$(n).value]));
+  $("controls").innerHTML=[["length",70],["width",40],["depth",110],["thickness",.4]].map(([n,v])=>`<label>${n} (mm)<input type="number" id="${n}" value="${v}" step="any"></label>`).join("")+[["glue_flap","glue flap"],["tuck_flap_depth","tuck flap"],["dust_flap_depth","dust flap"]].map(([n,t])=>`<label>${t} (mm)<input type="number" id="${n}" placeholder="auto" step="any"></label>`).join("")+`<button id="go">Banao</button><button id="pdf">PDF download</button>`;
+  const read=()=>{
+    const body=Object.fromEntries(["length","width","depth","thickness"].map(n=>[n,+$(n).value]));
+    for(const n of ["glue_flap","tuck_flap_depth","dust_flap_depth"])if($(n).value!=="")body[n]=+$(n).value;
+    return body;
+  };
   $("pdf").onclick=async()=>{
     const body=read();
     const res=await fetch("/api/dieline/reverse-tuck/pdf",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
