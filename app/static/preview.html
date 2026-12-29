@@ -7,6 +7,8 @@
  body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
  main{max-width:720px;margin:auto;display:grid;gap:12px}
  h1{font-size:20px;margin:0}
+ h2{font-size:16px;margin:0 0 8px}
+ #sheet p{margin:8px 0}
  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
  #view{height:58vh;min-height:320px;padding:0;overflow:hidden;touch-action:none}
  input[type=range]{width:100%}
@@ -21,10 +23,26 @@
  <h1>Reverse Tuck Box: fold preview</h1>
  <div class="card row" id="controls"></div>
  <div class="card" id="view"></div>
- <div class="card"><label>Fold (flat → band box)<input id="fold" type="range" min="0" max="1" step="0.005" value="0.82"></label>
-  <p id="msg">Box ghumane ke liye drag karo.</p></div>
+ <div class="card"><label>Fold (flat → closed box)<input id="fold" type="range" min="0" max="1" step="0.005" value="0.82"></label>
+  <p id="msg">Drag the box to rotate it.</p></div>
  <div class="card" id="flat"></div>
- <p>Flap sizes abhi standard andaze par hain. Production se pehle sample fold karke check karein.</p>
+ <div class="card" id="sheet" hidden>
+  <h2>Sheet layout</h2>
+  <div class="row">
+   <label>sheet width<input type="number" id="sheet_width" value="36" step="any"></label>
+   <label>sheet height<input type="number" id="sheet_height" value="25" step="any"></label>
+   <label>unit<select id="unit"><option value="inch">inch</option><option value="mm">mm</option></select></label>
+   <label>gripper (mm)<input type="number" id="gripper" value="12" step="any"></label>
+   <label>side margin (mm)<input type="number" id="margin" value="5" step="any"></label>
+   <label>top margin (mm)<input type="number" id="tail" value="5" step="any"></label>
+   <label>box gap (mm)<input type="number" id="gap" value="3" step="any"></label>
+   <label><span>keep grain direction</span><input type="checkbox" id="keep_grain"></label>
+   <button id="fit">Fit boxes</button><button id="sheetpdf">Sheet PDF</button>
+  </div>
+  <p id="sheetmsg">Uses the box size above. The gripper strip is on the bottom edge.</p>
+  <img id="sheetimg" alt="Sheet layout" hidden style="width:100%;background:#fff;border-radius:6px">
+ </div>
+ <p>Default flap sizes are assumptions. Fold-test a sample before production.</p>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -87,7 +105,7 @@ function drawFlat(d){
   for(const p of d.panels)if(p.hinge)crease+=`M${p.hinge[0]}L${p.hinge[1]}`;
   $("flat").innerHTML=`<svg viewBox="-5 -5 ${d.blank_width+10} ${d.blank_height+10}" fill="none" stroke-width="0.6">
    <path d="${cut}" stroke="red"/><path d="${crease}" stroke="green" stroke-dasharray="3 2"/></svg>
-   <p>Blank: ${+d.blank_width.toFixed(1)} × ${+d.blank_height.toFixed(1)} mm · laal = cut, hara = crease</p>`;
+   <p>Blank: ${+d.blank_width.toFixed(1)} × ${+d.blank_height.toFixed(1)} mm · red = cut, green = crease</p>`;
 }
 let last=null;
 view.onpointerdown=e=>{last=[e.clientX,e.clientY];view.setPointerCapture(e.pointerId)};
@@ -99,7 +117,7 @@ if(window.DEMO){
   $("controls").innerHTML=`<label>Box size (L × W × D mm)<select id="size">${DEMO.map((d,i)=>`<option value="${i}">${d.name}</option>`).join("")}</select></label>`;
   $("size").onchange=e=>build(DEMO[e.target.value].data);build(DEMO[0].data);
 }else{
-  $("controls").innerHTML=[["length",70],["width",40],["depth",110],["thickness",.4]].map(([n,v])=>`<label>${n} (mm)<input type="number" id="${n}" value="${v}" step="any"></label>`).join("")+[["glue_flap","glue flap"],["tuck_flap_depth","tuck flap"],["dust_flap_depth","dust flap"]].map(([n,t])=>`<label>${t} (mm)<input type="number" id="${n}" placeholder="auto" step="any"></label>`).join("")+`<button id="go">Banao</button><button id="pdf">PDF download</button>`;
+  $("controls").innerHTML=[["length",70],["width",40],["depth",110],["thickness",.4]].map(([n,v])=>`<label>${n} (mm)<input type="number" id="${n}" value="${v}" step="any"></label>`).join("")+[["glue_flap","glue flap"],["tuck_flap_depth","tuck flap"],["dust_flap_depth","dust flap"]].map(([n,t])=>`<label>${t} (mm)<input type="number" id="${n}" placeholder="auto" step="any"></label>`).join("")+`<button id="go">Generate</button><button id="pdf">PDF download</button>`;
   const read=()=>{
     const body=Object.fromEntries(["length","width","depth","thickness"].map(n=>[n,+$(n).value]));
     for(const n of ["glue_flap","tuck_flap_depth","dust_flap_depth"])if($(n).value!=="")body[n]=+$(n).value;
@@ -108,16 +126,45 @@ if(window.DEMO){
   $("pdf").onclick=async()=>{
     const body=read();
     const res=await fetch("/api/dieline/reverse-tuck/pdf",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-    if(!res.ok){const e=await res.json().catch(()=>({}));$("msg").textContent=typeof e.detail==="string"?e.detail:"PDF nahi ban payi.";return;}
+    if(!res.ok){const e=await res.json().catch(()=>({}));$("msg").textContent=typeof e.detail==="string"?e.detail:"Could not create the PDF.";return;}
     const a=document.createElement("a");a.href=URL.createObjectURL(await res.blob());
     a.download=`dieline_${body.length}x${body.width}x${body.depth}.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   };
   const load=async()=>{
     const body=read();
     const res=await fetch("/api/dieline/reverse-tuck/geometry",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-    if(!res.ok){const e=await res.json();$("msg").textContent=typeof e.detail==="string"?e.detail:"Size sahi nahi hai.";return;}
-    $("msg").textContent="Box ghumane ke liye drag karo.";build(await res.json());
+    if(!res.ok){const e=await res.json();$("msg").textContent=typeof e.detail==="string"?e.detail:"Please check the values.";return;}
+    $("msg").textContent="Drag the box to rotate it.";build(await res.json());
   };
   $("go").onclick=load;load();
+  $("sheet").hidden=false;
+  const sheetBody=()=>{
+    const b={...read(),unit:$("unit").value,keep_grain:$("keep_grain").checked};
+    for(const n of ["sheet_width","sheet_height","gripper","margin","tail","gap"])b[n]=+$(n).value;
+    return b;
+  };
+  const post=async(kind,body)=>{
+    const res=await fetch("/api/dieline/reverse-tuck/sheet-layout/"+kind,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    if(res.ok)return res;
+    const e=await res.json().catch(()=>({}));
+    throw new Error(typeof e.detail==="string"?e.detail:"Please check the values.");
+  };
+  const busy=async(work)=>{
+    $("fit").disabled=$("sheetpdf").disabled=true;$("sheetmsg").textContent="Working…";
+    try{await work();}catch(err){$("sheetmsg").textContent=err.message;$("sheetimg").hidden=true;}
+    $("fit").disabled=$("sheetpdf").disabled=false;
+  };
+  const show=async(body)=>{
+    const info=await(await post("info",body)).json();
+    const svg=await(await post("svg",body)).blob();
+    URL.revokeObjectURL($("sheetimg").src);$("sheetimg").src=URL.createObjectURL(svg);$("sheetimg").hidden=false;
+    $("sheetmsg").textContent=`${info.total_boxes} boxes per sheet · ${info.layout} · waste ${info.waste_percent}% · straight grid gives ${info.straight_grid_boxes}`;
+  };
+  $("fit").onclick=()=>busy(()=>show(sheetBody()));
+  $("sheetpdf").onclick=()=>busy(async()=>{
+    const body=sheetBody();await show(body);
+    const a=document.createElement("a");a.href=URL.createObjectURL(await(await post("pdf",body)).blob());
+    a.download="sheet_layout.pdf";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  });
 }
 </script>

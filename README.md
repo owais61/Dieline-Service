@@ -124,6 +124,13 @@ Run the server and open `http://127.0.0.1:8000/preview`. It draws from
 Not included yet: friction/slit locks, full board-thickness compensation,
 DXF export and artwork on the 3D box.
 
+## Sheet layout
+
+The preview page has a sheet layout section. It accounts for the gripper strip,
+side and top margins, and the gap between boxes, then picks the arrangement
+with the most boxes among those it tries. "Keep grain direction" stops
+90 degree turns. Test dependencies: `pip install pytest shapely`.
+
 ## Testing
 
 ```bash

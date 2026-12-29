@@ -7,7 +7,7 @@ def _cairosvg():
     try:
         import cairosvg
     except (ImportError, OSError):
-        raise HTTPException(503, "PDF/PNG ke liye Cairo library install karni hogi (README dekhein).")
+        raise HTTPException(503, "Install the Cairo library to export PDF/PNG (see README).")
     return cairosvg
 
 

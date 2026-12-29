@@ -1,4 +1,18 @@
+"""
+Sheet layout search.
+
+Tries several arrangements of the blank on the usable area of a sheet and
+keeps the one with the most boxes:
+  - straight grid, upright or turned 90 degrees
+  - rows that interlock, optionally turning every second row 180 degrees
+  - two blocks with different directions, to fill a leftover strip
+
+It returns the best layout it finds. It is not a proof of the true maximum.
+"""
+import math
+
 MM_PER_INCH = 25.4
+EPS = 1e-6
 
 
 def to_mm(value: float, unit: str) -> float:
@@ -8,70 +22,161 @@ def to_mm(value: float, unit: str) -> float:
     return value
 
 
-def calculate_nesting(
-    sheet_width_mm: float,
-    sheet_height_mm: float,
-    blank_width: float,
-    blank_height: float,
-    margin_mm: float = 5.0,
-) -> dict:
+def _profiles(panels, bw, step):
+    """Lowest and highest y of the blank in each narrow vertical strip."""
+    n = int(math.ceil(bw / step - EPS))
+    top, bottom = [math.inf] * n, [-math.inf] * n
+    for p in panels:
+        pts = p["points"]
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
+            lo, hi = min(x1, x2), max(x1, x2)
+            for i in range(max(0, int(lo / step) - 1), min(n, int(hi / step) + 1)):
+                a, b = max(lo, i * step), min(hi, (i + 1) * step)
+                if a > b + EPS:
+                    continue
+                ys = [y1, y2] if x1 == x2 else [y1 + (y2 - y1) * (x - x1) / (x2 - x1) for x in (a, b)]
+                top[i] = min(top[i], *ys)
+                bottom[i] = max(bottom[i], *ys)
+    return top, bottom
+
+
+def _spread(values, reach, pick):
+    return [pick(values[max(0, i - reach):i + reach + 1]) for i in range(len(values))]
+
+
+def _row_pitch(upper, lower, shift, period, gap):
+    """Smallest vertical distance between two rows offset sideways by `shift` strips."""
+    bottom, top = upper[1], lower[0]
+    n = len(bottom)
+    pitch = 0.0
+    for k in (-2, -1, 0, 1):
+        dx = shift + k * period
+        for i in range(max(0, dx), min(n, n + dx)):
+            pitch = max(pitch, bottom[i] - top[i - dx])
+    return pitch + gap
+
+
+def _grid(uw, uh, w, h, gap):
+    cols = max(0, int((uw + gap + EPS) // (w + gap)))
+    rows = max(0, int((uh + gap + EPS) // (h + gap)))
+    return [(c * (w + gap), r * (h + gap)) for r in range(rows) for c in range(cols)]
+
+
+def _interlocked(uw, uh, bw, bh, gap, shapes, step):
+    """Best row-interlocked layout as [(x, y, flipped), ...]."""
+    best = []
+    period = int(math.ceil((bw + gap) / step - EPS))
+    pitch_x = period * step
+    reach = int(math.ceil(gap / step))
+    upright, turned = shapes
+    for other, flipped in ((upright, False), (turned, True)):
+        a = (upright[0], upright[1])
+        b = (other[0], other[1])
+        a_wide = (_spread(a[0], reach, min), _spread(a[1], reach, max))
+        b_wide = (_spread(b[0], reach, min), _spread(b[1], reach, max))
+        same = max(_row_pitch(a_wide, a, 0, period, gap), _row_pitch(b_wide, b, 0, period, gap))
+        for shift in range(0, period, 2):
+            down = _row_pitch(a_wide, b, shift, period, gap)
+            up = _row_pitch(b_wide, a, -shift, period, gap)
+            up = max(up, same - down)
+            boxes, y, row = [], 0.0, 0
+            while y + bh <= uh + EPS:
+                x = shift * step if row % 2 else 0.0
+                while x + bw <= uw + EPS:
+                    boxes.append((x, y, flipped and row % 2 == 1))
+                    x += pitch_x
+                y += down if row % 2 == 0 else up
+                row += 1
+            if len(boxes) > len(best):
+                best = boxes
+    return best
+
+
+def calculate_nesting(sheet_width_mm, sheet_height_mm, geometry, margin_mm=5.0,
+                      gripper_mm=12.0, tail_mm=5.0, gap_mm=3.0, keep_grain=False) -> dict:
     """
-    Simple grid-fitting nesting calculator.
+    gripper_mm is the unprintable strip at the bottom edge where the press
+    holds the sheet, tail_mm is the top edge, margin_mm is left and right.
+    keep_grain=True forbids 90 degree turns.
 
-    Tries two orientations - blank placed normally, and blank rotated 90
-    degrees - and picks whichever fits more boxes on the sheet.
-
-    This is a straightforward grid layout, not a full nesting optimizer
-    (no mixed rotations or irregular packing). Sufficient for rectangular
-    box blanks; a genetic-algorithm/OR-Tools based optimizer would be
-    needed for irregular shapes or mixed orientations.
+    Each placement is a matrix (a, b, c, d, e, f) mapping blank coordinates
+    to sheet coordinates: X = a*x + c*y + e, Y = b*x + d*y + f.
     """
     usable_w = sheet_width_mm - 2 * margin_mm
-    usable_h = sheet_height_mm - 2 * margin_mm
-
+    usable_h = sheet_height_mm - gripper_mm - tail_mm
     if usable_w <= 0 or usable_h <= 0:
-        raise ValueError("Usable area is zero or negative after applying margin.")
+        raise ValueError("No usable area left after the gripper and margins.")
 
-    cols_a = int(usable_w // blank_width)
-    rows_a = int(usable_h // blank_height)
-    count_a = cols_a * rows_a
+    bw, bh = geometry["blank_width"], geometry["blank_height"]
+    if (usable_w / bw + 1) * (usable_h / bh + 1) > 2000:
+        raise ValueError("Sheet is too large compared to the box. Check the units.")
 
-    cols_b = int(usable_w // blank_height)
-    rows_b = int(usable_h // blank_width)
-    count_b = cols_b * rows_b
+    panels = geometry["panels"]
+    step = max(1.0, bw / 300)
+    turned_panels = [{"points": [(bw - x, bh - y) for x, y in p["points"]]} for p in panels]
+    shapes = (_profiles(panels, bw, step), _profiles(turned_panels, bw, step))
 
-    if count_a >= count_b:
-        orientation = "normal"
-        cols, rows, count = cols_a, rows_a, count_a
-        cell_w, cell_h = blank_width, blank_height
-    else:
-        orientation = "rotated"
-        cols, rows, count = cols_b, rows_b, count_b
-        cell_w, cell_h = blank_height, blank_width
+    candidates = []  # (name, [matrix, ...])
 
-    if count == 0:
+    def place(x, y, flipped, rotated, ox=0.0, oy=0.0):
+        a, b, c, d, e, f = (-1, 0, 0, -1, x + bw, y + bh) if flipped else (1, 0, 0, 1, x, y)
+        if rotated:  # turn the whole frame by 90 degrees
+            a, b, c, d, e, f = -b, a, -d, c, rotated - f, e
+        return (a, b, c, d, e + margin_mm + ox, f + tail_mm + oy)
+
+    for rotated in ((False,) if keep_grain else (False, True)):
+        fw, fh = (usable_h, usable_w) if rotated else (usable_w, usable_h)
+        turn = usable_w if rotated else 0
+        angle = "turned 90°" if rotated else "upright"
+        candidates.append((f"Straight grid, {angle}",
+                           [place(x, y, False, turn) for x, y in _grid(fw, fh, bw, bh, gap_mm)]))
+        candidates.append((f"Interlocked rows, {angle}",
+                           [place(x, y, fl, turn) for x, y, fl in
+                            _interlocked(fw, fh, bw, bh, gap_mm, shapes, step)]))
+
+    if not keep_grain:
+        for first_turned in (False, True):
+            w1, h1 = (bh, bw) if first_turned else (bw, bh)
+            for split_x in (True, False):
+                size, total = (w1, usable_w) if split_x else (h1, usable_h)
+                for k in range(1, int((total + gap_mm) // (size + gap_mm)) + 1):
+                    used = k * (size + gap_mm)
+                    boxes = []
+                    for turned, ox, oy, aw, ah in (
+                        (first_turned, 0, 0,
+                         used - gap_mm if split_x else usable_w,
+                         usable_h if split_x else used - gap_mm),
+                        (not first_turned, used if split_x else 0, 0 if split_x else used,
+                         usable_w - used if split_x else usable_w,
+                         usable_h if split_x else usable_h - used),
+                    ):
+                        w, h = (bh, bw) if turned else (bw, bh)
+                        for x, y in _grid(aw, ah, w, h, gap_mm):
+                            if turned:
+                                boxes.append((0, 1, -1, 0, x + bh + margin_mm + ox, y + tail_mm + oy))
+                            else:
+                                boxes.append(place(x, y, False, 0, ox, oy))
+                    candidates.append(("Mixed directions", boxes))
+
+    name, placements = max(candidates, key=lambda c: len(c[1]))
+    if not placements:
         raise ValueError("Box does not fit on the sheet at all.")
 
-    used_area = count * blank_width * blank_height
-    sheet_area = sheet_width_mm * sheet_height_mm
-    waste_percent = round((1 - used_area / sheet_area) * 100, 2)
-
-    positions = []
-    for r in range(rows):
-        for c in range(cols):
-            x = margin_mm + c * cell_w
-            y = margin_mm + r * cell_h
-            positions.append((x, y))
+    area = 0.0
+    for p in panels:
+        pts = p["points"]
+        area += abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]))) / 2
+    grid_count = max(len(c[1]) for c in candidates if c[0].startswith("Straight"))
 
     return {
-        "orientation": orientation,
-        "columns": cols,
-        "rows": rows,
-        "total_boxes": count,
-        "cell_width": round(cell_w, 2),
-        "cell_height": round(cell_h, 2),
-        "waste_percent": waste_percent,
+        "layout": name,
+        "total_boxes": len(placements),
+        "straight_grid_boxes": grid_count,
+        "waste_percent": round((1 - len(placements) * area / (sheet_width_mm * sheet_height_mm)) * 100, 2),
         "sheet_width_mm": round(sheet_width_mm, 2),
         "sheet_height_mm": round(sheet_height_mm, 2),
-        "positions": positions,
+        "margin_mm": margin_mm,
+        "gripper_mm": gripper_mm,
+        "tail_mm": tail_mm,
+        "placements": placements,
     }

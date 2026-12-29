@@ -90,76 +90,44 @@ def _run_nesting(payload: SheetLayoutRequest):
     nesting = calculate_nesting(
         sheet_width_mm=sheet_w_mm,
         sheet_height_mm=sheet_h_mm,
-        blank_width=geometry["blank_width"],
-        blank_height=geometry["blank_height"],
+        geometry=geometry,
         margin_mm=payload.margin,
+        gripper_mm=payload.gripper,
+        tail_mm=payload.tail,
+        gap_mm=payload.gap,
+        keep_grain=payload.keep_grain,
     )
     return geometry, nesting
 
 
+def _sheet_svg(payload: SheetLayoutRequest) -> str:
+    geometry, nesting = _run_nesting(payload)
+    header = [
+        f"Box {payload.length} x {payload.width} x {payload.depth} mm",
+        f"Sheet {nesting['sheet_width_mm']} x {nesting['sheet_height_mm']} mm | "
+        f"{nesting['total_boxes']} ups | {nesting['layout']} | Waste {nesting['waste_percent']}%",
+    ]
+    return build_sheet_svg(geometry, nesting, header)
+
+
 @router.post("/reverse-tuck/sheet-layout/info")
 def reverse_tuck_sheet_info(payload: SheetLayoutRequest):
-    """Returns nesting stats only (box count, waste %, orientation) - no drawing."""
+    """Returns layout stats only - no drawing."""
     _, nesting = _run_nesting(payload)
-    return {
-        "orientation": nesting["orientation"],
-        "columns": nesting["columns"],
-        "rows": nesting["rows"],
-        "total_boxes": nesting["total_boxes"],
-        "waste_percent": nesting["waste_percent"],
-        "sheet_width_mm": nesting["sheet_width_mm"],
-        "sheet_height_mm": nesting["sheet_height_mm"],
-    }
-
-
-def _build_sheet_header(payload: SheetLayoutRequest, nesting: dict) -> list:
-    return [
-        "Created By Dieline Service",
-        f"Length {payload.length}(MM) X Width {payload.width}(MM) X Depth {payload.depth}(MM)",
-        f"SHEET: {nesting['sheet_width_mm']}(MM) X {nesting['sheet_height_mm']}(MM) || "
-        f"UPS: {nesting['columns']}x{nesting['rows']} - {nesting['total_boxes']} ups || "
-        f"Waste: {nesting['waste_percent']}%",
-    ]
+    return {k: v for k, v in nesting.items() if k != "placements"}
 
 
 @router.post("/reverse-tuck/sheet-layout/svg")
 def reverse_tuck_sheet_svg(payload: SheetLayoutRequest):
-    """Returns the full sheet dieline - every box tiled in a grid with cut/crease lines."""
-    geometry, nesting = _run_nesting(payload)
-    svg_string = build_sheet_svg(
-        sheet_width_mm=nesting["sheet_width_mm"],
-        sheet_height_mm=nesting["sheet_height_mm"],
-        cut_lines=geometry["cut_lines"],
-        crease_lines=geometry["crease_lines"],
-        blank_width=geometry["blank_width"],
-        blank_height=geometry["blank_height"],
-        positions=nesting["positions"],
-        orientation=nesting["orientation"],
-        header_lines=_build_sheet_header(payload, nesting),
-        dimensions=geometry.get("dimensions"),
-    )
-    return Response(content=svg_string, media_type="image/svg+xml")
+    """Returns the full sheet with every box placed."""
+    return Response(content=_sheet_svg(payload), media_type="image/svg+xml")
 
 
 @router.post("/reverse-tuck/sheet-layout/pdf")
 def reverse_tuck_sheet_pdf(payload: SheetLayoutRequest):
     """Returns the full sheet layout as a print-ready PDF."""
-    geometry, nesting = _run_nesting(payload)
-    svg_string = build_sheet_svg(
-        sheet_width_mm=nesting["sheet_width_mm"],
-        sheet_height_mm=nesting["sheet_height_mm"],
-        cut_lines=geometry["cut_lines"],
-        crease_lines=geometry["crease_lines"],
-        blank_width=geometry["blank_width"],
-        blank_height=geometry["blank_height"],
-        positions=nesting["positions"],
-        orientation=nesting["orientation"],
-        header_lines=_build_sheet_header(payload, nesting),
-        dimensions=geometry.get("dimensions"),
-    )
-    pdf_bytes = svg_to_pdf(svg_string)
     return Response(
-        content=pdf_bytes,
+        content=svg_to_pdf(_sheet_svg(payload)),
         media_type="application/pdf",
         headers={"Content-Disposition": "attachment; filename=sheet_layout.pdf"},
     )

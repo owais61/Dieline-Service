@@ -32,10 +32,14 @@ class SheetLayoutRequest(DielineRequest):
     Extends DielineRequest with sheet dimensions, used to calculate how
     many boxes fit on a sheet and to render the full multi-box layout.
     """
-    sheet_width: float = Field(..., gt=0, description="Sheet width")
-    sheet_height: float = Field(..., gt=0, description="Sheet height")
+    sheet_width: float = Field(..., gt=0, le=5000, description="Sheet width (the gripper edge)")
+    sheet_height: float = Field(..., gt=0, le=5000, description="Sheet height")
     unit: str = Field("mm", description="Unit for sheet dimensions: 'mm' or 'inch'")
-    margin: float = Field(5.0, ge=0, description="Safety margin at sheet edges, in mm")
+    margin: float = Field(5.0, ge=0, description="Left and right margin, in mm")
+    gripper: float = Field(12.0, ge=0, description="Unprintable gripper strip on the bottom edge, in mm")
+    tail: float = Field(5.0, ge=0, description="Top edge margin, in mm")
+    gap: float = Field(3.0, ge=0, le=50, description="Space between two boxes, in mm")
+    keep_grain: bool = Field(False, description="Do not turn boxes by 90 degrees")
 
     class Config:
         json_schema_extra = {
