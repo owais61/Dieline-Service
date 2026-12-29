@@ -35,7 +35,7 @@
   <h2>Full sheet: where each box is cut</h2>
   <p id="sheetmsg"></p>
   <div id="sheetwrap"><img id="sheetimg" alt="All boxes placed on the sheet" hidden></div>
-  <p>Red = cut, green = crease, grey strip = gripper. Click the sheet to zoom.</p>
+  <p>Red = cut, green = crease, grey strip = gripper, black = part sizes, blue = distances (mm). Click the sheet to zoom.</p>
  </div>
  <p>Default flap sizes are assumptions. Fold-test a sample before production.</p>
 </main>
@@ -98,9 +98,10 @@ function drawFlat(d){
     if(!hinges.has(JSON.stringify([a,b].sort())))cut+=`M${a}L${b}`;
   });
   for(const p of d.panels)if(p.hinge)crease+=`M${p.hinge[0]}L${p.hinge[1]}`;
+  const sizes=(d.labels||[]).map(([x,y,t,s,v])=>`<text x="${x}" y="${y+s*.35}" font-size="${s}" text-anchor="middle" style="fill:#111"${v?` transform="rotate(-90,${x},${y})"`:""}>${t}</text>`).join("");
   $("flat").innerHTML=`<svg viewBox="-5 -5 ${d.blank_width+10} ${d.blank_height+10}" fill="none" stroke-width="0.6">
-   <path d="${cut}" stroke="red"/><path d="${crease}" stroke="green" stroke-dasharray="3 2"/></svg>
-   <p>Blank: ${+d.blank_width.toFixed(1)} × ${+d.blank_height.toFixed(1)} mm · red = cut, green = crease</p>`;
+   <path d="${cut}" stroke="red"/><path d="${crease}" stroke="green" stroke-dasharray="3 2"/>${sizes}</svg>
+   <p>Blank: ${+d.blank_width.toFixed(1)} × ${+d.blank_height.toFixed(1)} mm · red = cut, green = crease · part sizes are width × height in mm</p>`;
 }
 let last=null;
 view.onpointerdown=e=>{last=[e.clientX,e.clientY];view.setPointerCapture(e.pointerId)};

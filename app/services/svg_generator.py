@@ -61,7 +61,7 @@ def build_svg(blank_width: float, blank_height: float, cut_lines: list,
 
     - cut_lines: red solid lines (where the material is cut)
     - crease_lines: green dashed lines (where the material is folded)
-    - labels: dimension text placed inside each panel
+    - labels: (x, y, text, font_size, vertical) size text inside each panel
     - dimensions: segment-wise measurement lines with tick marks
     - header_lines: info block in the top-left corner
 
@@ -94,14 +94,11 @@ def build_svg(blank_width: float, blank_height: float, cut_lines: list,
                           stroke="green", stroke_width=0.3,
                           stroke_dasharray="2,1"))
 
-    if labels:
-        for (x, y, text) in labels:
-            sx, sy = shift(x, y)
-            lines = text.split("\n")
-            for i, line in enumerate(lines):
-                dwg.add(dwg.text(line, insert=(sx, sy + i * 3),
-                                  font_size="3px", fill="black",
-                                  text_anchor="middle"))
+    for x, y, text, size, vertical in labels or []:
+        sx, sy = shift(x, y)
+        extra = {"transform": f"rotate(-90,{sx},{sy})"} if vertical else {}
+        dwg.add(dwg.text(text, insert=(sx, sy + size * 0.35), font_size=f"{size}px",
+                         fill="black", text_anchor="middle", **extra))
 
     if dimensions:
         segments = dimensions.get("horizontal_segments")

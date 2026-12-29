@@ -55,3 +55,15 @@ def test_bigger_gripper_never_adds_boxes():
 def test_box_too_big_raises_error():
     with pytest.raises(ValueError):
         calculate_nesting(150, 150, box())
+
+
+def test_clearances_report_real_distances():
+    from app.services.annotations import clearances
+    geometry = box()
+    nesting = calculate_nesting(457.2, 635, geometry, gap_mm=3)
+    lines = clearances(geometry["panels"], nesting)
+    values = [float(t) for *_, t in lines]
+    assert min(values) >= 3 - 0.05
+    for x1, y1, x2, y2, text in lines:
+        assert x1 == x2 or y1 == y2
+        assert abs((x2 - x1) + (y2 - y1) - float(text)) <= 0.06

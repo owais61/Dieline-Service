@@ -3,6 +3,7 @@ from fastapi.responses import Response
 
 from app.models.schemas import DielineRequest, SheetLayoutRequest
 from app.box_styles.reverse_tuck import ReverseTuckBox
+from app.services.annotations import panel_labels
 from app.services.svg_generator import build_svg
 from app.services.pdf_export import svg_to_pdf, svg_to_png
 from app.services.nesting import calculate_nesting, to_mm
@@ -25,13 +26,14 @@ def _generate_svg_string(payload: DielineRequest) -> str:
     header_lines = [
         "Reverse Tuck Box - Dieline",
         f"Length {payload.length}(MM) X Width {payload.width}(MM) X Depth {payload.depth}(MM)",
+        "Sizes are width x height in mm",
     ]
     return build_svg(
         blank_width=geometry["blank_width"],
         blank_height=geometry["blank_height"],
         cut_lines=geometry["cut_lines"],
         crease_lines=geometry["crease_lines"],
-        labels=geometry["labels"],
+        labels=panel_labels(geometry["panels"]),
         dimensions=geometry.get("dimensions"),
         header_lines=header_lines,
     )
@@ -43,7 +45,7 @@ def reverse_tuck_geometry(payload: DielineRequest):
     g = ReverseTuckBox().generate(**payload.model_dump(
         include={"length", "width", "depth", "glue_flap", "tuck_flap_depth",
                  "dust_flap_depth", "thickness"}))
-    return {k: g[k] for k in ("blank_width", "blank_height", "panels")}
+    return {"labels": panel_labels(g["panels"]), **{k: g[k] for k in ("blank_width", "blank_height", "panels")}}
 
 
 @router.post("/reverse-tuck/svg")
@@ -106,6 +108,7 @@ def _sheet_svg(payload: SheetLayoutRequest) -> str:
         f"Box {payload.length} x {payload.width} x {payload.depth} mm",
         f"Sheet {nesting['sheet_width_mm']} x {nesting['sheet_height_mm']} mm | "
         f"{nesting['total_boxes']} ups | {nesting['layout']} | Waste {nesting['waste_percent']}%",
+        "Black: part size (width x height, mm). Blue: straight distance between boxes and to sheet edges, mm.",
     ]
     return build_sheet_svg(geometry, nesting, header)
 
