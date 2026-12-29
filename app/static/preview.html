@@ -18,13 +18,18 @@
  #sheetimg{width:100%;max-height:85vh;object-fit:contain;background:#fff;border-radius:6px;cursor:zoom-in}
  #sheetimg.zoom{width:300%;max-width:none;max-height:none;cursor:zoom-out}
  #controls{display:grid;gap:10px}
- #controls b{font-size:14px}
  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
  #view{height:62vh;min-height:320px;padding:0;overflow:hidden;touch-action:none}
  input[type=range]{width:100%}
  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
  label{display:grid;font-size:12px;color:var(--mute)}
- input[type=number]{width:74px}
+ #controls b{font-size:16px}
+ #controls .row:has(input){display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+ #controls label{font-size:14px;gap:4px;min-width:0}
+ #controls input[type=number],#controls select{width:100%;height:48px;font-size:18px;padding:8px 12px}
+ #controls input[type=checkbox]{width:26px;height:26px;margin:11px 0}
+ #controls button{min-height:48px;font-size:17px;padding:8px 28px}
+ .foldhead{display:flex;justify-content:space-between;align-items:center;gap:8px}
  input,button,select{font:inherit;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
  svg{width:100%;height:auto;max-height:72vh;background:#fff;border-radius:6px}
  p{margin:0;color:var(--mute);font-size:13px}
@@ -50,7 +55,8 @@
  <div class="results">
  <div class="stack">
  <div class="card" id="view"></div>
- <div class="card"><label>Fold (flat → closed box)<input id="fold" type="range" min="0" max="1" step="0.005" value="0.82"></label>
+ <div class="card"><div class="foldhead"><label for="fold">Fold (flat → closed box)</label><button type="button" id="play" hidden>⏸ Pause</button></div>
+  <input id="fold" type="range" min="0" max="1" step="0.005" value="0.82" aria-label="Fold">
   <p id="msg">Drag the box to rotate it.</p></div>
  </div>
  <div class="card" id="flat"></div>
@@ -178,18 +184,24 @@ if(window.DEMO){
     buttons.forEach(x=>x.disabled=false);button.textContent=label;
     if(error)status("error","✗ "+error.message);else status("ok","✓ "+done);
   };
+  // open and close the box in a loop until the customer takes the slider
   let playing=0;
+  const MOVE=2600,HOLD=900,CYCLE=2*(MOVE+HOLD);
+  const stopFold=()=>{cancelAnimationFrame(playing);playing=0;$("play").textContent="▶ Play";};
   const playFold=()=>{
-    cancelAnimationFrame(playing);
-    const target=.82,start=performance.now();
+    stopFold();$("play").hidden=false;$("play").textContent="⏸ Pause";
+    let start=null;
+    const from=Math.min(1,Math.max(0,+$("fold").value));
     const step=now=>{
-      const t=Math.min(1,Math.max(0,(now-start)/1400));
-      $("fold").value=target*t;fold();
-      if(t<1)playing=requestAnimationFrame(step);
+      if(start===null)start=now-from*MOVE;
+      const t=(now-start)%CYCLE;
+      $("fold").value=t<MOVE?t/MOVE:t<MOVE+HOLD?1:t<2*MOVE+HOLD?1-(t-MOVE-HOLD)/MOVE:0;
+      fold();playing=requestAnimationFrame(step);
     };
     playing=requestAnimationFrame(step);
   };
-  $("fold").addEventListener("pointerdown",()=>cancelAnimationFrame(playing));
+  $("play").onclick=()=>playing?stopFold():playFold();
+  for(const type of ["pointerdown","keydown","input"])$("fold").addEventListener(type,stopFold);
   const flash=el=>{el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash");};
   const show=async(body)=>{
     try{
