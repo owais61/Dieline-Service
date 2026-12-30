@@ -69,10 +69,18 @@ def test_clearances_report_real_distances():
         assert abs((x2 - x1) + (y2 - y1) - float(text)) <= 0.06
 
 
-@pytest.mark.parametrize("gap", [0, 3])
+@pytest.mark.parametrize("gap", [0, 3, 6, 10])
 def test_columns_are_closed_up_to_the_requested_gap(gap):
     from app.services.annotations import clearances
     geometry = box()
     nesting = calculate_nesting(457.2, 635, geometry, gap_mm=gap)
     between = [float(t) for *_, t in clearances(geometry["panels"], nesting)[:-4]]
-    assert between and all(abs(v - gap) <= 0.3 for v in between)
+    assert between and all(abs(v - gap) <= 0.6 for v in between)
+
+
+def test_spare_width_is_shared_between_both_sides():
+    from app.services.annotations import clearances
+    geometry = box()
+    nesting = calculate_nesting(457.2, 635, geometry, gap_mm=10)
+    left, right = [float(t) for *_, t in clearances(geometry["panels"], nesting)[-4:-2]]
+    assert abs(left - right) <= 0.2

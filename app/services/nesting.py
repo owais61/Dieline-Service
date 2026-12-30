@@ -11,6 +11,8 @@ It returns the best layout it finds. It is not a proof of the true maximum.
 """
 import math
 
+from app.services.annotations import _extents, _nearest
+
 MM_PER_INCH = 25.4
 EPS = 1e-6
 
@@ -139,6 +141,36 @@ def _compact(placements, panels, axis, start, gap, step=0.5):
     return [tuple(m) for m in moved]
 
 
+def _polygons(placements, panels):
+    return [[[(a * x + c * y + e, b * x + d * y + f) for x, y in p["points"]] for p in panels]
+            for a, b, c, d, e, f in placements]
+
+
+def _stagger_columns(placements, panels, left, bottom, gap):
+    """
+    In a straight grid, flaps of neighbouring columns can block each other.
+    Try moving every second column down a little, and keep the offset that
+    lets the columns come closest.
+    """
+    lefts = [round(min(x for poly in box for x, _ in poly)) for box in _polygons(placements, panels)]
+    columns = sorted(set(lefts))
+    if len(columns) < 2 or len(placements) > 40:  # too slow to search on large sheets
+        return _compact(placements, panels, 0, left, gap)
+
+    lowest = max(y for box in _polygons(placements, panels) for poly in box for _, y in poly)
+    best, best_score = None, None
+    for offset in range(0, int(min(bottom - lowest, 60)) + 1, 2):
+        trial = [m[:5] + (m[5] + offset,) if columns.index(x) % 2 else m for m, x in zip(placements, lefts)]
+        trial = _compact(trial, panels, 0, left, gap)
+        found = _nearest([_extents(b, 1, 0.5) for b in _polygons(trial, panels)], 0.5)
+        score = max((d for d, *_ in found), default=0)
+        if best is None or score < best_score - 0.5:
+            best, best_score = trial, score
+        if best_score <= gap + 0.5:
+            break
+    return best
+
+
 def calculate_nesting(sheet_width_mm, sheet_height_mm, geometry, margin_mm=5.0,
                       gripper_mm=12.0, tail_mm=5.0, gap_mm=3.0, keep_grain=False) -> dict:
     """
@@ -220,8 +252,16 @@ def calculate_nesting(sheet_width_mm, sheet_height_mm, geometry, margin_mm=5.0,
         raise ValueError("Box does not fit on the sheet at all.")
 
     # Close up the slack that uneven flaps leave between boxes.
-    for axis, start in ((0, margin_mm), (1, tail_mm)):
-        placements = _compact(placements, panels, axis, start, gap_mm)
+    placements = _compact(placements, panels, 1, tail_mm, gap_mm)
+    if name.startswith("Straight"):
+        placements = _stagger_columns(placements, panels, margin_mm, sheet_height_mm - gripper_mm, gap_mm)
+    else:
+        placements = _compact(placements, panels, 0, margin_mm, gap_mm)
+
+    # Share the spare width equally between the left and right sides.
+    xs = [x for box in _polygons(placements, panels) for poly in box for x, _ in poly]
+    centre = (sheet_width_mm - min(xs) - max(xs)) / 2
+    placements = [m[:4] + (m[4] + centre, m[5]) for m in placements]
 
     area = 0.0
     for p in panels:
